@@ -1,0 +1,66 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1 — Builder
+# Install dependencies into an isolated prefix so we can copy them cleanly.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM python:3.12-slim AS builder
+
+# Prevent .pyc files and enable unbuffered stdout/stderr
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+
+# System dependencies needed to compile Python packages (e.g. asyncpg)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy dependency declarations only — maximise layer caching
+COPY pyproject.toml ./
+
+# Install into /build/venv
+RUN python -m venv /build/venv && \
+    /build/venv/bin/pip install --upgrade pip && \
+    /build/venv/bin/pip install -e ".[dev]" --no-build-isolation || \
+    /build/venv/bin/pip install .
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 2 — Runtime
+# ─────────────────────────────────────────────────────────────────────────────
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/venv/bin:$PATH"
+
+WORKDIR /app
+
+# Runtime system libs only
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq-dev \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create non-root user
+RUN groupadd --gid 1001 appgroup && \
+    useradd --uid 1001 --gid appgroup --no-create-home appuser
+
+# Copy virtual environment from builder
+COPY --from=builder /build/venv ./venv
+
+# Copy application source
+COPY --chown=appuser:appgroup . .
+
+USER appuser
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+# Run migrations then start the server
+CMD ["sh", "-c", "alembic upgrade head && uvicorn src.interfaces.main:app --host 0.0.0.0 --port 8000"]

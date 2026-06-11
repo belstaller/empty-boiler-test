@@ -1,0 +1,4 @@
+# Ruff configuration (mirrors pyproject.toml — kept here for editor tooling)
+# Primary config lives in pyproject.toml [tool.ruff].
+# This file is a convenience stub for tools that look for ruff.toml.
+extend = "pyproject.toml"

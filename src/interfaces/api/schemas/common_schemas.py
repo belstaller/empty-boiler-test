@@ -1,0 +1,14 @@
+"""Common/shared response schemas."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class HealthResponse(BaseModel):
+    status: str
+    version: str
